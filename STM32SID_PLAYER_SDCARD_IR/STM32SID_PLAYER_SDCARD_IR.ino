@@ -1,6 +1,6 @@
 // Choose your board and upload method from menu
 
-// it's strongly recommended to set optimatization on FASTEST -O3 (from tool menu of Arduino IDE).
+// it's strongly recommended to set optimatization on Fastest -O3 with LTO (from tool menu of Arduino IDE).
 
 //                                                  STM32-SID-Player:     https://github.com/Bakisha/STM32-SID-PLAYER
 //                                                  HVSC database:        https://www.hvsc.c64.org/downloads (download and unpack to SD Card)
@@ -79,7 +79,7 @@ const char * const FOLDER_PLAYLIST                       //  set favorite direct
 //
 //////////////////////////////////////////////////////////////////////////////////////////////
 
-#define AUDIO_OUT       PA8                 // can't be changed, this is just reminder 
+//#define USE_DAC                             // if defined, use DAC output on pin PA4, if commented out, use PWM on pin PA8 
 
 //#define USE_SERIAL                          // for debugging info on Serial (usually USB Serial), uncomment if it's needed
 //#define USE_SERIAL1                       // for debugging info on Serial1 (usually on PA9/PA10), uncomment if it's needed
@@ -150,8 +150,8 @@ const char * const FOLDER_PLAYLIST                       //  set favorite direct
 #define irFIVE          0x38 
 #define irSIX           0x5A
 #define irSEVEN         0x42
-#define irEIGHT         0x4A   //volume down
-#define irNINE          0x52   //volume up
+#define irEIGHT         0x4A
+#define irNINE          0x52
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////
@@ -191,9 +191,14 @@ const char * const FOLDER_PLAYLIST                       //  set favorite direct
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 #if defined(USE_HAL_DRIVER)
 #define USE_STM32duino_CORE
+#ifdef USE_DAC
+#define AUDIO_OUT       PA4           // PA4 is DAC1 output on most STM32 boards
+#else
+#define AUDIO_OUT       PA8           // PA8 is output of Timer1, channel 1 on most STM32 boards
+#endif
 //                                        Official ST cores. Support for multiple line of MPU
 //                                        link: https://github.com/stm32duino/Arduino_Core_STM32
-//                                        Set in preferences: https://github.com/stm32duino/BoardManagerFiles/raw/master/package_stmicroelectronics_index.json and search stm32 in board manager.
+//                                        Set in preferences: https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json and search stm32 in board manager.
 //                                        Choose stm32 cores by ST Microelectronics. Select your CPU from tools menu
 
 
@@ -214,8 +219,15 @@ const char * const FOLDER_PLAYLIST                       //  set favorite direct
 #include <SPI.h>
 #include "SDCONFIG.h"                                    // local settings for SdFat library (same as file "SdFatConfig.h" copied from SdFat library folder)
 #include <SdFat.h>                                       // install from library manager or from:  https://github.com/greiman/SdFat
-// ---> IMPORTANT! <--- Try 1.1.4 version of library if you are having trouble compiling.
+// ---> IMPORTANT! <--- SdFAT library have a habit of braking compatibility between versions. Last known version that works is V2.2.0, core version 2.6.0, Arduino IDE 1.8.19
 
+
+// Overclock F411CE a 110 MHz: allinea F_CPU al clock reale PRIMA di xx_SID.h
+// (cosi' magic_number, autoconfig, display e debug usano il valore corretto)
+#ifdef F_CPU
+#undef F_CPU
+#endif
+#define F_CPU 110000000UL
 
 #include "xx_RAM.h"
 #include "xx_SID.h"
@@ -225,9 +237,11 @@ const char * const FOLDER_PLAYLIST                       //  set favorite direct
 /*
 
 
-  SID chip (6581 and 8580) and 6502 CPU emulator, with audio output on pin PA8, for STM32 line of microcontrollers, compiled with Arduino IDE, uploaded with ST-LINK V2.
-
-  My personal project that i'm still having fun with . Mainly done for STM32F103C8 (Blue Pill). Should work with other STM32 microcontrollers that Arduino IDE support. Tested also at STM32F401CCU6, STM32F411CEU6 and STM32F407VET6 dev boards (and as i see, they all have same pin (PA8) for Timer1,channel1) and same pins for SPI.
+SID chip and 6502 CPU emulator, with audio output on pin PA8 (PWM) or PA4 (DAC), for STM32 line of microcontrollers, compiled with Arduino IDE
+  My personal breadboard project that i'm still having fun with . 
+      - Mainly done for STM32F103C8 Blue Pill (PWM) and STM32G431CBU6 (WeAct board) (DAC)
+      - Should work with other STM32 microcontrollers that Arduino IDE support.
+      - Tested also at STM32F401CCU6, STM32F411CEU6 and STM32F407VET6 (PWM/DAC) dev boards (and as i see, they all have same pin (PA8) for Timer1,channel1) and same pins for SPI.
 
   -Only PSID V2 sids, no digis, emulator is not fast enough.
 
@@ -237,7 +251,7 @@ const char * const FOLDER_PLAYLIST                       //  set favorite direct
 
   -Filter emulation is far from real SID chip, but, for me, it sound enough "SID-ish".
 
-  -Plays sid from hardcoded folders from SD CARD. Use buttons or infrared remote control (NEC protocol) to switch to next tune/file/folder.
+  -Plays sid from SD CARD. Folder/playlist navigation via infrared remote control; rotary encoder + LCD allow browsing SD folders/subfolders and .sid files.
 
   -SID tune database can be found at  https://www.hvsc.c64.org/
 
@@ -257,10 +271,6 @@ LED_VOICE_3 --> PB2
 LCD_SSD1306 I2C pins 
 SCK --> PB6
 SCL --> PB7
-
-DS1803 I2C pins 
-PIN 9 --> PB7 (SCL)
-PIN 9 --> PB6 (SCK)
 
 ROTARY_ENCODER
 button --> PA4                                  
@@ -285,13 +295,13 @@ DT     --> PA3
   .-----------------------|-|-|----|--|--|----|----------.--------< GND   >-----------------------------|          |
   |  P   P P P            P P P    P  P  P   P|                                                         +----------+
   |  A   A A A            A A A    B  B  B   A|                                     .--------------.
-  |  1   5 6 7            2 3 4    0  1  2   8.------|R1|---+---|C2|----------|12   |10            |
-  |  |   | | -- SD_MOSI   | | |    |  |  |                  |           16.-------------------.9   |
-  |  |   | ---- SD_MISO   rotary   |  |  |                  C             |     DS1803        |    | 
-  |  |   ------ SD_CLK    enc      R2 R3 R4                 1             .-------------------.    .---------------| OUDIO OUT
-  |  ---------- CS_SDARD           |  |  |                  |              1                  8
-  |                                L  L  L                 -+-
- -+-                               E  E  E                 GND
+  |  1   5 6 7            2 3 4    0  1  2   8.------|R1|---+---|C2|----------|
+  |  |   | | -- SD_MOSI   | | |    |  |  |                  |                 --
+  |  |   | ---- SD_MISO   rotary   |  |  |                  C                 || P1
+  |  |   ------ SD_CLK    enc      R2 R3 R4                 1                 ||<----------------| OUDIO OUT
+  |  ---------- CS_SDARD           |  |  |                  |                 --
+  |                                L  L  L                 -+-                |
+ -+-                               E  E  E                 GND                +-----------------| GND
  GND                               D  D  D
                                    1  2  3
                                    |  |  |
@@ -302,6 +312,7 @@ DT     --> PA3
   R2 = R3 = R4 = 390 Ohm
   C1 = 10-100 nF
   C2 = 10 uF
+  P1 = 10KOhm potentiometer
   
   HAVE FUN :-)
 

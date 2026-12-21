@@ -1,22 +1,22 @@
-
 #ifdef ROTARY_ENCODER
-byte controlByte = B0101000; // 7 bits, 
-byte commandByte = B10101001; // last 2 bits is potmeter selection.
-int volume = 130;                   
-int pinAcurrentState = LOW;                // Current state of Pin A
-int pinAlastState = pinAcurrentState;      // Last read value of Pin A
-volatile int Direction;
-volatile boolean redFlag = false;
-boolean button = false;
-boolean volumeFlag = false;
 
-int currentButtonState = 0;        
-int lastButtonState = 0;
+// Modulo quadrature encoder
+#define ROTARY_STEPS_PER_CLICK 4   // 4 transizioni di quadratura per detent
+#define ROTARY_DIRECTION 1         // mettere -1 se il senso di rotazione e' invertito
+volatile int16_t encoder_delta = 0;
+volatile uint8_t rotary_state = 0;
+int16_t encoder_accum = 0;
 
-int menuitem = 0;
-int page = 0;
+// Pulsante del rotary encoder (active LOW, INPUT_PULLUP)
+bool encoderButtonLast = false;        // true = premuto
+uint32_t encoderButtonTime = 0;
+bool encoderButtonHandled = false;
+bool encoderButtonLong = false;
+bool encoderButtonDown = false;
+uint32_t encoderClickTime = 0;
+bool encoderClickPending = false;
 
 void irq_rotary();
-void check_rotary_button();
 void check_rotary();
+
 #endif

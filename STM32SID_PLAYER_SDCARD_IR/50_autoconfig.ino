@@ -3,6 +3,7 @@ uint32_t Real_uS_end;
 uint32_t Emu_uS = 0;
 uint32_t Real_uS = 0 ;
 uint32_t CPU_uS = 0;
+uint32_t emulate_cpu_speed = 0;
 uint32_t SID_uS = 0;
 uint32_t best_multiplier = 1;
 uint32_t estimated_frame_time = 0;
@@ -38,6 +39,12 @@ inline void CPU_test () {
   Emu_uS = Emu_uS;
   Real_uS = Real_uS_end - Real_uS_start;
   CPU_uS = Real_uS / test_instructions;
+  if (Real_uS > 0) {
+    emulate_cpu_speed = uint32_t((100UL * Emu_uS) / Real_uS);
+  }
+  else {
+    emulate_cpu_speed = 0;
+  }
 
 
   debugPrintTXTln ("");
@@ -116,40 +123,5 @@ inline void autoconfigMultiplier () {
   else {
     period = 4; // for now, , maybe i'll leave at starting value (but it must be less then multiplier)
   }
-
-}
-
-inline void FRAMEtest () {
-  // calculate time of one emulated frame (SID emulation is ON)
-  reset6502();
-
-  while (JSR1003 == 0) { // skip first JSR$1003
-    exec6502();
-  }
-
-  Emu_uS = 0;
-  Real_uS = 0;
-  instructions = 0;
-  Real_uS_start = micros();
-
-  JSR1003 = 0;
-  while (JSR1003 == 0) { // now do 1 frame to measure timing
-
-    exec6502(); // execute 1 instruction
-    Emu_uS = Emu_uS + (ticktable[opcode]);
-
-  }
-
-  Real_uS_end = micros();
-  Real_uS = Real_uS_end - Real_uS_start;
-
-  debugPrintTXTln  ("");
-  debugPrintTXTln  ("Frame Test");
-  debugPrintTXT    ("Instructions executed: ");  debugPrintNUMBER (instructions);  debugPrintTXTln  ("");
-  debugPrintTXT    ("Frame time (real):     ");  debugPrintNUMBER (uint32_t(Real_uS));  debugPrintTXTln  ("uS ");
-  debugPrintTXT    ("Frame time (emulated): ");  debugPrintNUMBER (uint32_t(Emu_uS));  debugPrintTXTln  ("uS ");
-  debugPrintTXT    ("Emulated frame speed:  ");  debugPrintNUMBER (uint32_t((100 * Emu_uS) / Real_uS ));  debugPrintTXTln  ("%");
-  Emu_uS = 0;
-  Real_uS = 0;
 
 }

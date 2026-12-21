@@ -19,7 +19,7 @@ extern "C" {
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
   RCC_OscInitStruct.PLL.PLLM = 25;
-  RCC_OscInitStruct.PLL.PLLN = 210;
+  RCC_OscInitStruct.PLL.PLLN = 220;
   RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV2;
   RCC_OscInitStruct.PLL.PLLQ = 4;
   if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK) {
@@ -34,15 +34,10 @@ extern "C" {
   RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV2;
   RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
 
-  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_3) != HAL_OK) {
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_4) != HAL_OK) {
     Error_Handler();
   }
 }
-
-#ifdef F_CPU
-#undef F_CPU
-#define F_CPU 1050000000UL
-#endif
 
 #ifdef __cplusplus
 }
@@ -64,7 +59,7 @@ void AllocateRAM() {
   else {
     RAM_SIZE = FreeBytes() - 2048;
   }
-  RAM = (uint8_t*) calloc(RAM_SIZE, sizeof(uint8_t)); // allocate memory
+  RAM = (uint8_t*) calloc(RAM_SIZE+1, sizeof(uint8_t)); // allocate memory
 }
 
 inline void POKE (uint16_t addr , uint8_t bytE ) {

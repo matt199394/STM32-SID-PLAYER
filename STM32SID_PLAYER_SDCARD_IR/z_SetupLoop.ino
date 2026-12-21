@@ -17,6 +17,7 @@ void setup() {
   SystemClock_Config();
   AllocateRAM();                     // in 02_ram.ino     // allocate available memory (max 65535), leave 2048 bytes for locals
   debugInit ();                      // in 90_debug.ino
+  randomSeed(micros());              // seme per la modalita' casuale
 
   initSD ();                         // in 10_SD.ino
   testROOT ();                       // in 10_SD.ino
@@ -43,11 +44,21 @@ void setup() {
   if (ReadSettings()) {                           // in 10_SD.ino
     debugPrintTXTln("reading settings OK ");
 
-    if (SD_LOAD()) {                                    // load sid file
+    bool loaded_from_settings = false;
+    if (current_sid_path[0] != 0) {
+      loaded_from_settings = SD_LOAD_PATH(current_sid_path);
+    }
+    else {
+      loaded_from_settings = SD_LOAD();
+    }
+
+    if (loaded_from_settings) {                         // load sid file
       // everything else was set in SD_LOAD
       player = true;
       infoSID(); // print out info on any output that is defined
+      #ifdef LCD_SSD1306
       LCD_SSD1306_info();
+      #endif
       instructions = 0; // reset JAM counter when finished loading
       tune_play_counter = 0; // reset tune counter
       mode_play_ON    = true;                       // enable it in case it was off
@@ -71,10 +82,18 @@ void setup() {
     WriteSettings (period, multiplier , current_file, current_folder, total_sid_files);     // in 10_SD.ino
   }
 
+  // Calcola sempre la velocita' percentuale del 6510 per la schermata iniziale
+  CPU_test();
+
+  // multiplier = 24; // override autoconfig (samplerate = 1.000.000,00 / multiplier )
+  // period = 4; // pwm width in ?S, override autonconfig
+  // Applica le impostazioni del filtro (default o caricate dal file settings)
+  applyFilterSettings();
+
   debugPrintTXT(" period: ");  debugPrintNUMBER(period);  debugPrintTXT(" multiplier: ");  debugPrintNUMBER(multiplier);  debugPrintTXT(" current_file: ");  debugPrintNUMBER(current_file);  debugPrintTXT(" current_folder: ");  debugPrintNUMBER(current_folder);  debugPrintTXT(" total_sid_files: ");  debugPrintNUMBER(total_sid_files);  debugPrintTXTln(" ");
 
   InitHardware();                    // Setup hardware timers and interrupts
-  //FRAMEtest();                     // test 1 frame (disable this if you are annoyed by short sound at the power up) / Also, disable it if your first loaded sid is jamming the emulator (it never return from SID_init subroutine)
+
   reset_SID();
   reset6502();
   HELP();
@@ -108,12 +127,6 @@ void setup() {
   tune_play_counter = 0;                          // reset tune counter
   instructions = 0;                               // reset JAM 
 
-    //initialize volume
-    Wire.beginTransmission(controlByte);  // start transmitting
-    Wire.write(commandByte);              // selection of potmeters
-    Wire.write(volume);              // send 1st byte of potmeter data 
-    Wire.endTransmission();               // stop transmitting 
-
 }
 
 
@@ -126,6 +139,13 @@ void setup() {
 
 void loop() {
   // put your main code here, to run repeatedly:
+
+  #ifdef ROTARY_ENCODER
+  if (browser_open) {
+    check_rotary();  // massima reattivita' mentre il browser e' aperto
+    return;
+  }
+  #endif
 
   if ( player == true ) { // go player
 
@@ -160,27 +180,11 @@ void loop() {
       //
      
       checkIR ();  // in 15_IR.ino
-      
-      #ifdef ROTARY_ENCODER   
-      if (redFlag)reset_SID();   
-      check_rotary();    
-      #endif
 
-      if (volumeFlag)
-      {
-        Wire.beginTransmission(controlByte);  // start transmitting
-        Wire.write(commandByte);              // selection of potmeters
-        Wire.write(volume);              // send 1st byte of potmeter data 
-        Wire.endTransmission();               // stop transmitting 
-        display.clearDisplay();
-        display.setTextSize(2);
-        display.setTextColor(SSD1306_WHITE);
-        display.setCursor(0, 24);
-        display.print("Volume:");
-        display.print(volume/10);
-        display.display();
-        volumeFlag = false;
-      }
+      #ifdef ROTARY_ENCODER
+      check_rotary(); // browser, subtune e modalita' casuale
+      if (browser_open || !player) return;
+      #endif
 
 
       // only time when (JSR1003=1 and VIC_irq_request=1) at this point, is when emulated frame is not executed fast enough (Real_us>SID_speed) (tune will play slower, or "streched"). It will trigger JAM if it's constantly on
@@ -216,6 +220,19 @@ digitalWrite(LED_VOICE_3, LOW);
         digitalWrite(LED_BUILTIN, LOW); // Overload status , emulation is not fast enough for current tune speed
 #endif
 
+#ifdef LCD_SSD1306
+        if (vu_mode > 0 && !volume_overlay) {
+          updateVuLevels();
+          uint32_t vuNow = millis();
+          if ((vuNow - vu_last_update) >= 120) {
+            vu_last_update = vuNow;
+            LCD_SSD1306_vu_update();
+          }
+        }
+        else if (vu_mode == 0 && !volume_overlay) {
+          LCD_SSD1306_info_scroll_update();
+        }
+#endif
 
 
         /////////////////////////////////////////////////
@@ -249,6 +266,27 @@ digitalWrite(LED_VOICE_3, LOW);
     // Loader
     ///////////////////////////////////////
 
+    // Richiesta SID successivo/precedente tramite rotary (SID senza subtune)
+    if (adjacent_sid_request != 0) {
+      int8_t dir = adjacent_sid_request;
+      adjacent_sid_request = 0;
+      change_tune = false;
+      change_file = false;
+      change_folder = false;
+      load_sid = false;
+      playAdjacentSid(dir);
+    }
+
+    // Richiesta di riproduzione casuale (attivata da long press rotary)
+    if (random_request) {
+      random_request = false;
+      change_tune = false;
+      change_file = false;
+      change_folder = false;
+      load_sid = false;
+      randomSelectNext();
+    }
+
     // only one of tune/file/folder/load_sid is enabled at a time
     // only "change_folder" can activate "count_sids"
     // only "change_file" can activate "load_sid"
@@ -257,16 +295,23 @@ digitalWrite(LED_VOICE_3, LOW);
     if (change_tune) {
 
       change_tune = false;
+      bool manual_tune = manual_tune_change;
+      manual_tune_change = false;
 
       switch (tune_mode) {
         case 0: // next
 
           tune_play_counter = 0; // reset tune time counter (hopefully loading will not be longer then 3 minutes)
+          if (manual_tune && SID_current_tune >= SID_number_of_tunes) {
+            // Nessun wrap manuale: passa al SID successivo
+            adjacent_sid_request = 1;
+            break;
+          }
           SID_current_tune = SID_current_tune + 1;
           if (SID_current_tune > SID_number_of_tunes) {
             SID_current_tune = 1;
           }
-          if (SID_current_tune == SID_default_tune) { // tune loop finished
+          if (!manual_tune && SID_current_tune == SID_default_tune) { // tune loop finished
             change_file = true;
           }
           else {
@@ -274,8 +319,7 @@ digitalWrite(LED_VOICE_3, LOW);
             set_tune_speed ();
             infoSID();
             #ifdef LCD_SSD1306
-            LCD_SSD1306_info();
-            display.display();
+            LCD_SSD1306_refresh_info();
             #endif
             reset6502();
             POKE (0x0304, SID_current_tune - 1 ); // player's address for init tune
@@ -284,6 +328,12 @@ digitalWrite(LED_VOICE_3, LOW);
           break;
         case 1: // previous
           tune_play_counter = 0; // reset tune time counter (hopefully loading will not be longer then 3 minutes)
+          if (manual_tune && SID_current_tune <= 1) {
+            // Nessun wrap manuale: passa al SID precedente
+            tune_mode = 0;
+            adjacent_sid_request = -1;
+            break;
+          }
           SID_current_tune = SID_current_tune - 1;
           if (SID_current_tune == 0 ) {
             SID_current_tune = SID_number_of_tunes;
@@ -293,8 +343,7 @@ digitalWrite(LED_VOICE_3, LOW);
           set_tune_speed ();
           infoSID();
           #ifdef LCD_SSD1306
-          LCD_SSD1306_info();
-          display.display();
+          LCD_SSD1306_refresh_info();
           #endif
           reset6502();
           POKE (0x0304, SID_current_tune - 1 ); // player's address for init tune
@@ -304,43 +353,58 @@ digitalWrite(LED_VOICE_3, LOW);
 
     } // if change_tune
 
+    // Overflow subtune manuale: avanza al SID successivo/precedente
+    if (adjacent_sid_request != 0) {
+      int8_t dir = adjacent_sid_request;
+      adjacent_sid_request = 0;
+      change_file = false;
+      change_folder = false;
+      load_sid = false;
+      playAdjacentSid(dir);
+    }
+
     ///////////////////////////////////////////////////////////////////////////////////////////
 
     if (change_file) {
 
       change_file = false;
 
-      switch (file_mode) {
-        case 0: // next
-          //
-          if (count_sids) { // count files only on changed folder
-            count_sids = false;
-            total_sid_files =  SD_Count_Total_SIDs(); // set total_sid_files
-          }
-          current_file = current_file + 1; // 1 indexed
+      if (random_mode && file_mode == 0) {
+        // In modalita' casuale il passaggio al brano successivo sceglie un SID a caso
+        randomSelectNext();
+      }
+      else {
+        switch (file_mode) {
+          case 0: // next
+            //
+            if (count_sids) { // count files only on changed folder
+              count_sids = false;
+              total_sid_files =  SD_Count_Total_SIDs(); // set total_sid_files
+            }
+            current_file = current_file + 1; // 1 indexed
 
-          if (current_file > total_sid_files) { // last file played, load next folder
-            folder_mode = 0; // next folder
-            change_folder = true;
-          }
-          else { // load next file
-            load_sid = true;
-          }
-          break;
+            if (current_file > total_sid_files) { // last file played, load next folder
+              folder_mode = 0; // next folder
+              change_folder = true;
+            }
+            else { // load next file
+              load_sid = true;
+            }
+            break;
 
-        case 1: // previous
-          file_mode = 0 ; // reset file mode
-          current_file = current_file - 1; // 1 indexed
-          if (current_file < 1) { // play again 1st file
-            current_file = 1; // 1 indexed
-            load_sid = true; // stay on first file
-            // change_folder = true;
-          }
-          else { // play previous file
-            load_sid = true;
-          }
-          break;
-      } // switch file_mode
+          case 1: // previous
+            file_mode = 0 ; // reset file mode
+            current_file = current_file - 1; // 1 indexed
+            if (current_file < 1) { // play again 1st file
+              current_file = 1; // 1 indexed
+              load_sid = true; // stay on first file
+            }
+            else { // play previous file
+              load_sid = true;
+            }
+            break;
+        } // switch file_mode
+      }
 
     } // if change_file
 
@@ -384,15 +448,16 @@ digitalWrite(LED_VOICE_3, LOW);
           // everything else was set in SD_LOAD
           CIA_DC05 = 0;
           CIA_DC04 = 0;
+          manual_tune_change = false;
           player = true;
           infoSID(); // print out info on any output that is defined
           #ifdef LCD_SSD1306
-          LCD_SSD1306_info();
-          display.display();
+          LCD_SSD1306_refresh_info();
           #endif
           instructions = 0; // reset JAM counter when finished loading
           tune_play_counter = 0; // reset tune counter
           WriteSettings (period, multiplier , current_file, current_folder, total_sid_files);     // in 10_SD.ino
+          settings_dirty = false;
         }
         else { // idiot-proof else. Just load next file, if any
           change_file = true;
@@ -404,5 +469,12 @@ digitalWrite(LED_VOICE_3, LOW);
         change_folder = true; // next folder
       } // = 0
     } // load_sid
+
+    // Sicurezza: se non c'e' nulla in sospeso e il player e' fermo,
+    // apri il browser per non lasciare il dispositivo bloccato senza comandi.
+    if (!player && !change_tune && !change_file && !change_folder && !load_sid &&
+        adjacent_sid_request == 0 && random_request == 0 && !browser_open) {
+      browserOpenAtCurrent();
+    }
   } // else player
 }     // main loop

@@ -96,7 +96,7 @@ uint32_t irTimer_diff;
     gotIr =  a ircommand is waiting to be handled
     repeatIr = a ircommand AND a repeatsignal has been sent
 *****************************************/
-void irRead() {
+inline void irRead() {
 
   // call from interrupt routine every <multiplier> microseconds
 
@@ -172,7 +172,7 @@ void irRead() {
 //
 ////////////////////////////////////////////////////////////////////////////////
 
-int32_t IRgetCode () {
+inline int32_t IRgetCode () {
 
   int32_t return_code = 0x00; // if gotIr or repeatIr is false, return 0
 
@@ -200,7 +200,7 @@ int32_t IRgetCode () {
 //
 ////////////////////////////////////////////////////////////////////////////////
 
-void checkIR () {
+inline void checkIR () {
 
 
   switch (IRgetCode()) { // get code from IR
@@ -345,21 +345,11 @@ void checkIR () {
 
       break;
     case irEIGHT:
-        // decrease volume
-    volume -= 10;
-    if (volume < 0) volume  = 0;
-    volumeFlag = true;
-    /*
       // extend tune as much as defined default play time
       tune_end_counter = tune_end_counter + TUNE_PLAY_TIME;
-    */
       break;
-      
     case irNINE:
-    // increase volume
-    volume += 10;
-    if (volume > 255) volume  = 250;
-    volumeFlag = true;
+
       break;
       
     case -irPLAY:

@@ -670,6 +670,16 @@ inline void SID_emulator() {
   Volume_2 = int32_t(WaveformDA_2 * ADSR_volume_2) - 0x80000 ;
   Volume_3 = int32_t(WaveformDA_3 * ADSR_volume_3) - 0x80000 ;
 
+  // Accumulo livello medio per il VU meter delle tre voci
+  if (vu_mode != 0) {
+    vu_acc_1 += ((uint32_t(WaveformDA_1) * uint32_t(ADSR_volume_1)) >> 4);
+    vu_acc_2 += ((uint32_t(WaveformDA_2) * uint32_t(ADSR_volume_2)) >> 4);
+    vu_acc_3 += ((uint32_t(WaveformDA_3) * uint32_t(ADSR_volume_3)) >> 4);
+    vu_cnt_1++;
+    vu_cnt_2++;
+    vu_cnt_3++;
+  }
+
   // FILTERS redirect to filtered or unfiltered output
 
   switch (FILTER_Enable_switch) {
@@ -740,40 +750,47 @@ inline void SID_emulator() {
 
 
 #ifdef USE_FILTERS
+  if (!filter_enabled) {
+    // Filtro disattivato a runtime: tutti i canali passano non filtrati
+    if (OFF3) Volume_unfiltered = Volume_1 + Volume_2;
+    else Volume_unfiltered = Volume_1 + Volume_2 + Volume_3;
+    Volume_filter_output = 0;
+  }
+  else {
+    Volume_filter_input = int32_t(Volume_filter_input) >> 7;
 
-  Volume_filter_input = int32_t(Volume_filter_input) >> 7;
+    delta_t = multiplier;
+    delta_t_flt = filter_sensitivity;
+    if (delta_t_flt < 1) delta_t_flt = 1;
 
-  delta_t = multiplier;
-  delta_t_flt = FILTER_SENSITIVITY;
+    while (delta_t) {
+      if (delta_t < delta_t_flt) {
+        delta_t_flt = delta_t;
+      }
 
-  while (delta_t) {
-    if (delta_t < delta_t_flt) {
-      delta_t_flt = delta_t;
+      w0_delta_t = (int32_t(w0_ceil_dt * delta_t_flt) >> 6);
+      dVbp = (int32_t(w0_delta_t*Vhp) >> 14);
+      dVlp = (int32_t(w0_delta_t*Vbp) >> 14);
+      Vbp -= dVbp;
+      Vlp -= dVlp;
+      Vhp = (int32_t(Vbp * (Q_1024_div)) >> 10) - Vlp - Volume_filter_input;
+      delta_t -= delta_t_flt;
     }
 
-    w0_delta_t = (int32_t(w0_ceil_dt * delta_t_flt) >> 6);
-    dVbp = (int32_t(w0_delta_t*Vhp) >> 14);
-    dVlp = (int32_t(w0_delta_t*Vbp) >> 14);
-    Vbp -= dVbp;
-    Vlp -= dVlp;
-    Vhp = (int32_t(Vbp * (Q_1024_div)) >> 10) - Vlp - Volume_filter_input;
-    delta_t -= delta_t_flt;
-  }
+    Volume_filter_output = 0;
+    if (FILTER_LP) {
+      Volume_filter_output = Volume_filter_output + Vlp;
+    }
+    if (FILTER_HP) {
+      Volume_filter_output = Volume_filter_output + Vhp;
+    }
+    if (FILTER_BP) {
+      Volume_filter_output = Volume_filter_output + Vbp;
+    }
+    //
 
-  Volume_filter_output = 0;
-  if (FILTER_LP) {
-    Volume_filter_output = Volume_filter_output + Vlp;
+    Volume_filter_output = (int32_t(Volume_filter_output) << 7);
   }
-  if (FILTER_HP) {
-    Volume_filter_output = Volume_filter_output + Vhp;
-  }
-  if (FILTER_BP) {
-    Volume_filter_output = Volume_filter_output + Vbp;
-  }
-  //
-
-  Volume_filter_output = (int32_t(Volume_filter_output) << 7);
-
 #endif
 
   Volume = ((Volume_filter_output + Volume_unfiltered) >> 2 ) + 0x80000;
@@ -781,6 +798,12 @@ inline void SID_emulator() {
   if (Volume < 0) Volume = 0;
   if (Volume > 0xfffff) Volume = 0xfffff;
 
+#ifdef USE_DAC
+  main_volume_32bit = uint32_t(Volume ) ; // 20bit
+  main_volume_32bit = (main_volume_32bit *  MASTER_VOLUME); //24bit
+  main_volume_32bit = (main_volume_32bit) >> 12; // 12bit
+  main_volume = main_volume_32bit;
+#else  // PWM
   // main_volume_32bit = ( magic_number * period * ((Volume)&0xfffff) * MASTER_VOLUME) >> 24;
   main_volume_32bit = (Volume ) ;
   main_volume_32bit = (main_volume_32bit * magic_number);
@@ -788,7 +811,11 @@ inline void SID_emulator() {
   main_volume_32bit = (main_volume_32bit *  MASTER_VOLUME);
   main_volume_32bit = (main_volume_32bit * period) ;
   main_volume_32bit = (main_volume_32bit ) >> 12;
-  main_volume = main_volume_32bit + 1;
+  main_volume = main_volume_32bit;
+#endif  // DAC/PWM
+
+  // Volume di uscita software (0-100%), indipendente da MASTER_VOLUME del SID
+  main_volume = uint16_t((uint32_t(main_volume) * uint32_t(output_volume)) / 100);
 
   OSC3 =  (OSC_3 >> 16) & 0xff; //
   /*
