@@ -1151,6 +1151,36 @@ void volumeMenuButtonAction() {
   }
 }
 
+// Overlay di regolazione volume in playback (attivato con doppio click)
+void volumeOverlayStart() {
+  if (browser_open) return;
+  volume_overlay = true;
+  volume_overlay_time = millis();
+
+  noInterrupts();
+  vu_acc_1 = 0; vu_acc_2 = 0; vu_acc_3 = 0;
+  vu_cnt_1 = 0; vu_cnt_2 = 0; vu_cnt_3 = 0;
+  interrupts();
+
+  #ifdef LCD_SSD1306
+  LCD_SSD1306_volume();
+  #endif
+}
+
+void volumeOverlayClose() {
+  if (!volume_overlay) return;
+  volume_overlay = false;
+
+  if (settings_dirty) {
+    WriteSettings(period, multiplier, current_file, current_folder, total_sid_files);
+    settings_dirty = false;
+  }
+
+  #ifdef LCD_SSD1306
+  LCD_SSD1306_refresh_info();
+  #endif
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////
 // VU meter per le tre voci SID
 ///////////////////////////////////////////////////////////////////////////////////////////
@@ -1187,6 +1217,11 @@ void updateVuLevels() {
 }
 
 void cycleVuMode() {
+  if (volume_overlay && settings_dirty) {
+    WriteSettings(period, multiplier, current_file, current_folder, total_sid_files);
+    settings_dirty = false;
+  }
+
   noInterrupts();
   vu_acc_1 = 0; vu_acc_2 = 0; vu_acc_3 = 0;
   vu_cnt_1 = 0; vu_cnt_2 = 0; vu_cnt_3 = 0;

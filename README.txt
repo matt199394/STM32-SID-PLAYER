@@ -29,7 +29,8 @@ FORK FEATURES
   - playing a multi-tune SID: rotate = previous/next subtune (no wrap: at the
     first/last subtune it moves to previous/next SID);
   - short click: open browser;
-  - double click: toggle VU meter screen;
+  - double click: activate volume adjustment overlay (rotate to adjust);
+  - triple click: toggle VU meter screen;
   - long press (700 ms): toggle random SID playback (RND).
 - Random playback: picks random HVSC folder and random playable SID; at end of
   tune selects another random SID.
@@ -38,7 +39,8 @@ FORK FEATURES
   - Filter frequency 2000..18000 Hz (step 500);
   - Filter sensitivity 1/2/4/8/16;
   - Output volume 0..100% (software, independent from SID $D418 volume).
-  Volume is adjusted ONLY from directory entry [Volume].
+  Volume is adjusted from directory entry [Volume] or, during playback, via
+  double click + rotate (temporary overlay, auto-closes after 1.2 s of inactivity).
 - DS1803 I2C potentiometer support removed.
 - Unplayable SIDs are skipped automatically when advancing; loader cannot stay
   blocked without processing rotary commands.
@@ -96,8 +98,12 @@ Rotary encoder:
   - Playback, single-tune SID: rotate = previous/next SID in current folder.
   - Playback, multi-tune SID: rotate = previous/next subtune (no wrap: moving
     past first/last subtune goes to previous/next SID).
+  - Click detection outside browser uses a 450 ms multi-click window
+    (single click is executed after the window expires).
   - Short click outside browser: open directory browser.
-  - Double click outside browser: toggle VU meter screen (V1/V2/V3 only).
+  - Double click outside browser: activate volume adjustment overlay; rotate to
+    change output volume 0..100% (step 5); auto-closes after 1.2 s of inactivity.
+  - Triple click outside browser: toggle VU meter screen (V1/V2/V3 only).
   - Long press 700 ms outside browser: toggle random mode RND.
   - Browser: rotate = navigate, press = enter folder/select SID/special entry.
     Special entries: [Resume], [Settings], [Volume], .. (parent).
@@ -109,10 +115,10 @@ Settings menu ([Settings] in directory):
   - Back
   Rotate selects/changes value, press enters edit / confirms. Saved to SD.
 
-Volume ([Volume] in directory):
+Volume ([Volume] in directory or double click during playback):
   - 0..100% step 5, software output volume;
   - independent from SID register $D418 MASTER_VOLUME;
-  - saved to SD when leaving the volume screen.
+  - saved to SD when leaving the volume screen / overlay.
 
 IR remote (upstream mapping):
   - PLAY: play/pause (hold: SID info)

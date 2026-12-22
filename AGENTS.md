@@ -113,8 +113,11 @@ Sketch `.ino` files are concatenated alphabetically after the main `.ino`.
     **No manual wrap**: at first/last subtune rotate -> previous/next SID in current folder.
   - SID with 1 tune: rotate = previous/next SID in current folder.
   - Next/previous SID skips unplayable `.sid` files and reloads current SID if none load.
-- Short click outside browser: delayed 350 ms (double-click window) then opens browser.
-- Double click: toggle VU meter screen (`vu_mode` 0/1).
+- Click sequence outside browser, classified after a 450 ms multi-click window:
+  - single click: opens browser;
+  - double click: activates the playback volume overlay (`volume_overlay`), rotate
+    adjusts `output_volume`; auto-closes after 1.2 s of inactivity, restoring info/VU;
+  - triple click: toggle VU meter screen (`vu_mode` 0/1).
 - Long press 700 ms outside browser: toggle random mode `RND`.
 - Inside browser: rotate moves selection (wrap list, scroll window follows selection);
   press activates selection; `[Settings]`, `[Volume]`, `[Resume]` are special entries.
@@ -148,6 +151,8 @@ Rotate selects/edit changes, press enters/confirms; settings saved to SD.
 Software `output_volume` 0..100% (step 5), applied at end of SID sample calculation
 in `40_IRQ.ino`; independent from SID register `$D418`/`MASTER_VOLUME`.
 Rotate adjusts, press returns to directory and saves to SD settings.
+During playback, double click activates the same volume adjustment as a temporary
+overlay (rotate = adjust, auto-close after inactivity, saved to SD).
 
 ### Random mode
 
@@ -157,7 +162,7 @@ from `FOLDER_PLAYLIST` (HVSC `C64Music`) and random playable SID; at end of tune
 
 ### VU meters
 
-- Double click toggles VU screen; screen shows **only** three meters `V1`, `V2`, `V3`.
+- Triple click toggles VU screen; screen shows **only** three meters `V1`, `V2`, `V3`.
 - `40_IRQ.ino` accumulates `(WaveformDA_x * ADSR_volume_x) >> 4` and counts samples
   when `vu_mode != 0`; `updateVuLevels()` computes average, scales `(avg*100)>>16`,
   fast attack/slow release.
@@ -208,8 +213,8 @@ Old 10-byte settings remain readable; missing extension bytes use defaults.
    `[Settings]`, `[Volume]` work.
 5. Playback: single-tune rotary = prev/next SID; multi-tune rotary = prev/next
    subtune (no wrap -> adjacent SID); unplayable SIDs are skipped.
-6. Double click toggles VU screen showing only V1/V2/V3 meters; bars move with audio.
-7. Volume adjusts only from `[Volume]`; settings persist across reboot.
+6. Double click opens the volume overlay (rotate adjusts, auto-closes); settings persist.
+7. Triple click toggles VU screen showing only V1/V2/V3 meters; bars move with audio.
 8. IR and random mode still function; long strings scroll in info/browser.
 
 ## Credits / upstream

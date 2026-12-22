@@ -43,9 +43,33 @@ void check_rotary() {
   interrupts();
 
   if (delta != 0) {
-    if (!browser_open) encoderClickPending = false;
+    if (!browser_open) {
+      encoderClickPending = false;
+      encoderClickCount = 0;
+    }
 
-    if (volume_menu_open) {
+    if (!browser_open && volume_overlay) {
+      // Regolazione volume attivata con doppio click durante il playback
+      encoder_accum += (delta * ROTARY_DIRECTION);
+      bool volume_changed = false;
+      while (encoder_accum >= ROTARY_STEPS_PER_CLICK) {
+        volumeChange(1);
+        encoder_accum -= ROTARY_STEPS_PER_CLICK;
+        volume_changed = true;
+      }
+      while (encoder_accum <= -ROTARY_STEPS_PER_CLICK) {
+        volumeChange(-1);
+        encoder_accum += ROTARY_STEPS_PER_CLICK;
+        volume_changed = true;
+      }
+      if (volume_changed) {
+        volume_overlay_time = millis();
+        #ifdef LCD_SSD1306
+        LCD_SSD1306_volume();
+        #endif
+      }
+    }
+    else if (volume_menu_open) {
       // Schermata [Volume] del browser: regola il volume di uscita
       encoder_accum += (delta * ROTARY_DIRECTION);
       while (encoder_accum >= ROTARY_STEPS_PER_CLICK) {
@@ -158,19 +182,21 @@ void check_rotary() {
         if (!encoderButtonHandled && !browser_open) {
           encoder_accum = 0;
 
-          if (encoderClickPending && (now - encoderClickTime) <= 350) {
-            // Doppio click: attiva/disattiva i VU meter delle tre voci
-            encoderClickPending = false;
-            cycleVuMode();
+          if (encoderClickPending && (now - encoderClickTime) <= ROTARY_MULTI_CLICK_MS) {
+            // Click ravvicinato: conta fino a 3 (2 = volume, 3 = VU meter)
+            if (encoderClickCount < 3) encoderClickCount++;
+            encoderClickTime = now;
           }
           else {
-            // Primo click: attende un eventuale secondo click
+            // Primo click: attende eventuali click successivi
             encoderClickPending = true;
+            encoderClickCount = 1;
             encoderClickTime = now;
           }
         }
         else {
           encoderClickPending = false;
+          encoderClickCount = 0;
         }
         encoderButtonHandled = false;
         encoderButtonLong = false;
@@ -200,18 +226,27 @@ void check_rotary() {
   }
   #endif
 
-  // Click singolo: dopo la finestra del doppio click apre il browser
-  if (!browser_open && encoderClickPending && (millis() - encoderClickTime) > 350) {
+  // Azione multi-click dopo la finestra di rilevamento:
+  // 1 click = apre il browser, 2 click = regolazione volume, 3 click = VU meter
+  if (!browser_open && encoderClickPending && (millis() - encoderClickTime) > ROTARY_MULTI_CLICK_MS) {
     encoderClickPending = false;
-    browserOpenAtCurrent();
+    uint8_t clicks = encoderClickCount;
+    encoderClickCount = 0;
+
+    if (clicks >= 3) {
+      cycleVuMode();
+    }
+    else if (clicks == 2) {
+      volumeOverlayStart();
+    }
+    else {
+      browserOpenAtCurrent();
+    }
   }
 
-  // Ripristina la schermata info/VU dopo la regolazione volume in playback
+  // Ripristina automaticamente la schermata info/VU dopo la regolazione volume
   if (!browser_open && volume_overlay && (millis() - volume_overlay_time >= 1200)) {
-    volume_overlay = false;
-    #ifdef LCD_SSD1306
-    LCD_SSD1306_refresh_info();
-    #endif
+    volumeOverlayClose();
   }
 }
 
