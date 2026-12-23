@@ -128,7 +128,8 @@ Sketch `.ino` files are concatenated alphabetically after the main `.ino`.
 - Lists directories (`name/`) and `.sid` files; sorted case-insensitively; max 160 entries.
 - Strings longer than 21 display columns scroll horizontally (marquee), both in info
   and browser screens; partial page updates only (I2C 400 kHz).
-- Special entries (inserted after `..`): `[Resume]`, `[Settings]`, `[Volume]`.
+- Special entries (always reserved right after `..` in every directory, even when the
+  listing is truncated at 160 entries): `[Resume]`, `[Settings]`, `[Volume]`.
 
 ### Info screen
 
@@ -199,7 +200,9 @@ Old 10-byte settings remain readable; missing extension bytes use defaults.
   silently without processing rotary input. `z_SetupLoop.ino` has a safety guard
   that opens the browser, and `playAdjacentSid()` retries/falls back.
 - Manual subtune changes use `manual_tune_change`; auto tune cycle still advances
-  to next file when returning to default tune.
+  to next file when returning to default tune. End-of-tune/next-file advancing uses
+  `playAdjacentSid()` on the current SID directory (not the legacy HVSC
+  `FOLDER_PLAYLIST` index), so playback continues with the next SID in the same folder.
 - Browser list capacity 160 entries; larger directories are truncated at scan time.
 - `SD_LOAD_PATH()` must set `SID_DIR_name`, `SID_filename`, `SID_path_filename`,
   `PLAYABLE_SID`, load header `$0380`, call `player_setup()` and `reset6502()`.

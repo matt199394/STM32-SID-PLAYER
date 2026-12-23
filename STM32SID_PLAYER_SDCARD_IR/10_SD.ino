@@ -38,6 +38,7 @@ bool sid_loaded = false;
 // -----------------------------------------------------------------------------
 #define BROWSER_MAX_ENTRIES 160
 #define BROWSER_NAME_LEN 128
+#define BROWSER_STATIC_ENTRIES 4  // ".." + [Resume] + [Settings] + [Volume] sempre presenti
 
 struct BrowserEntry {
   char name[BROWSER_NAME_LEN];
@@ -642,7 +643,7 @@ void browserAddEntry(const char *name, bool isDir) {
 
 void browserSortEntries() {
   static BrowserEntry temp;
-  int16_t start = 1; // la prima voce e' sempre ".."
+  int16_t start = BROWSER_STATIC_ENTRIES; // le prime voci sono fisse: ".." e voci speciali
   for (int16_t i = start + 1; i < browser_entry_count; i++) {
     temp = browserEntries[i];
     int16_t j = i - 1;
@@ -674,14 +675,28 @@ void browserJoinPath(const char *dir, const char *name, char *out) {
   }
 }
 
+// Vero solo per le voci che rappresentano un vero file .sid
+bool browserEntryIsSid(uint16_t idx) {
+  if (idx >= browser_entry_count) return false;
+  if (browserEntries[idx].isDir) return false;
+  if (browserEntries[idx].name[0] == '[') return false;
+  if (strcmp(browserEntries[idx].name, "..") == 0) return false;
+  return true;
+}
+
 void browserScanDir() {
   browser_entry_count = 0;
   browser_selected = 0;
   browser_scroll = 0;
 
+  // Voci fisse sempre presenti in cima (dopo ".."): riservano gli slot
+  // prima della scansione, cosi' restano accessibili in ogni directory.
   // Voce ".." sempre presente: nei sottofolder sale al padre,
   // nella root "/" chiude il browser e riprende il brano corrente.
   browserAddEntry("..", true);
+  browserAddEntry("[Resume]", false);
+  browserAddEntry("[Settings]", false);
+  browserAddEntry("[Volume]", false);
 
   if (folder.open(browser_path)) {
     while (browser_entry_count < BROWSER_MAX_ENTRIES) {
@@ -710,11 +725,6 @@ void browserScanDir() {
   }
 
   browserSortEntries();
-
-  // Voci speciali in cima all'elenco (dopo "..")
-  browserInsertEntryAt(1, "[Resume]", false);
-  browserInsertEntryAt(2, "[Settings]", false);
-  browserInsertEntryAt(3, "[Volume]", false);
 
   browser_dirty = true;
 }
@@ -954,9 +964,9 @@ void browserActivateSelected() {
       strncpy(browser_path, new_path, sizeof(browser_path) - 1);
       browser_path[sizeof(browser_path) - 1] = 0;
       browserScanDir();
-      // Seleziona il primo elemento reale (dopo "..") per una navigazione piu' rapida
-      if (browser_entry_count > 1) {
-        browser_selected = 1;
+      // Seleziona il primo elemento reale (dopo ".." e le voci speciali)
+      if (browser_entry_count > BROWSER_STATIC_ENTRIES) {
+        browser_selected = BROWSER_STATIC_ENTRIES;
         browser_dirty = true;
       }
     }
@@ -969,9 +979,9 @@ void browserActivateSelected() {
     uint16_t sid_index = 0;
     uint16_t sid_total = 0;
     for (uint16_t i = 0; i < browser_entry_count; i++) {
-      if (!browserEntries[i].isDir) {
+      if (browserEntryIsSid(i)) {
         sid_total++;
-        if (i == browser_selected) sid_index = sid_total;
+        if (i == uint16_t(browser_selected)) sid_index = sid_total;
       }
     }
     current_file = sid_index;
@@ -1288,7 +1298,7 @@ void playAdjacentSid(int8_t direction) {
   int16_t current_index = -1;
   uint16_t sid_total = 0;
   for (uint16_t i = 0; i < browser_entry_count; i++) {
-    if (!browserEntries[i].isDir && browserEntries[i].name[0] != '[') {
+    if (browserEntryIsSid(i)) {
       sid_total++;
       if (strcmp(browserEntries[i].name, current_name) == 0) {
         current_index = i;
@@ -1307,7 +1317,7 @@ void playAdjacentSid(int8_t direction) {
         idx = int16_t(idx + direction);
         if (idx < 0) idx = int16_t(browser_entry_count - 1);
         if (idx >= int16_t(browser_entry_count)) idx = 0;
-        if (!browserEntries[idx].isDir && browserEntries[idx].name[0] != '[') {
+        if (browserEntryIsSid(uint16_t(idx))) {
           next_index = idx;
           break;
         }
@@ -1321,7 +1331,7 @@ void playAdjacentSid(int8_t direction) {
       uint16_t sid_index = 0;
       uint16_t sid_count = 0;
       for (uint16_t i = 0; i <= uint16_t(next_index); i++) {
-        if (!browserEntries[i].isDir && browserEntries[i].name[0] != '[') {
+        if (browserEntryIsSid(i)) {
           sid_count++;
           if (i == uint16_t(next_index)) sid_index = sid_count;
         }

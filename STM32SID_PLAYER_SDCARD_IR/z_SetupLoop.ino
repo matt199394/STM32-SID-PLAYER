@@ -373,6 +373,13 @@ digitalWrite(LED_VOICE_3, LOW);
         // In modalita' casuale il passaggio al brano successivo sceglie un SID a caso
         randomSelectNext();
       }
+      else if (current_sid_path[0] != 0) {
+        // Avanza/retrocede nel SID adiacente della directory corrente
+        // (evita di saltare a un indice della FOLDER_PLAYLIST HVSC).
+        int8_t dir = (file_mode == 1) ? -1 : 1;
+        file_mode = 0;
+        playAdjacentSid(dir);
+      }
       else {
         switch (file_mode) {
           case 0: // next
